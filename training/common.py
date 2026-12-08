@@ -1,4 +1,5 @@
-"""Shared training helpers: checkpoints with auto-resume, mixed precision, EMA, building datasets.
+"""Shared training helpers: checkpoints with auto-resume, mixed precision, EMA, building datasets,
+sample grids, and the FID/KID evaluation (same protocol for the GAN and the diffusion model).
 
 Checkpoint format (one for the whole project): <out_dir>/last.pt holds
   {"model": state_dict, "ema": state_dict or None, "optimizer": state_dict (or dict of them), "step": int}
@@ -11,8 +12,10 @@ import glob
 import os
 from pathlib import Path
 
+import numpy as np
 import torch
 import yaml
+from PIL import Image
 
 
 def _opt_state(optimizer):
@@ -95,3 +98,25 @@ def build_dataset(data_cfg: dict, split: str, tokenizer, **overrides):
                 dialog_prob=data_cfg.get("dialog_prob", 0.3), seed=data_cfg.get("seed", 0))
     args.update(overrides)
     return FaceCraftDataset(**args)
+
+
+def save_grid(images: np.ndarray, rows: int, path: Path) -> None:
+    """images [rows*cols, 64, 64, 3] -> one PNG grid (one row per prompt)."""
+    cols = len(images) // rows
+    grid = images.reshape(rows, cols, 64, 64, 3).transpose(0, 2, 1, 3, 4).reshape(rows * 64, cols * 64, 3)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(grid).save(path)
+
+
+def evaluate_fid(cfg, data_cfg, sampler, tok, device) -> dict:
+    """Generate fid_samples images from TEST captions and compare with the same number of real test images."""
+    import random
+    from evaluation.fid_kid import compute_fid_kid
+    test_ds = build_dataset(data_cfg, "test", tok)
+    n = min(cfg["fid_samples"], len(test_ds))
+    rng = random.Random(0)
+    ids = test_ds.ids[:n]
+    prompts = [test_ds.caption_for(i, rng)[0] for i in ids]
+    fake = sampler.sample(prompts, n=1, seed=0)
+    real = np.stack([np.array(test_ds.cache[p]) for p in test_ds.cache_pos[:n]])
+    return compute_fid_kid(fake, real, device)

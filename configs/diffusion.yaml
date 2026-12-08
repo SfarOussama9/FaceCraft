@@ -1,0 +1,49 @@
+# Core model: text-conditioned diffusion U-Net + Transformer text encoder, both trained from scratch.
+model: diffusion
+data_config: configs/data.yaml
+tokenizer: clip
+
+text_dim: 512            # spec §4.2: 6 layers, width 512, 8 heads
+text_layers: 6
+text_heads: 8
+
+base_ch: 128             # spec §4.1: ~35M-parameter U-Net (41M with all attention blocks)
+ch_mult: [1, 2, 2, 2]    # 64 -> 32 -> 16 -> 8
+num_res_blocks: 2
+attn_res: [16, 8]        # self- and cross-attention at these resolutions
+attn_heads: 4
+dropout: 0.1
+cond_mode: cross         # "pooled" = ablation E3
+
+T: 1000                  # diffusion steps (cosine schedule, predict the noise)
+steps: 150000            # spec §4.1 target; lowered in Task 5 only if the measured speed can't reach it by 13 Dec
+batch_size: 64
+lr: 1.0e-4               # AdamW
+warmup: 1000             # linear lr warm-up steps
+weight_decay: 0.0
+grad_clip: 1.0
+ema_decay: 0.9999        # with warm-up: min(0.9999, (1 + step) / (10 + step))
+p_uncond: 0.1            # classifier-free guidance: caption replaced by "" 10% of the time
+amp: true                # float16 mixed precision on GPU
+num_workers: 4
+
+ckpt_every: 2000
+snapshot_steps: [30000, 70000]   # kept as step_XXXXXX.pt: ablations compare at equal steps; eval/demo start early
+sample_every: 5000
+sample_guidance: 3.0
+sample_steps: 50
+fid_samples: 5000        # quick FID at the end (final evaluation uses 10k)
+
+# Fixed prompts for the sample grids (avoid the held-out pairs in configs/data.yaml)
+sample_prompts:
+  - a smiling young woman with blond hair
+  - a young man with black hair and glasses
+  - an older man with gray hair and a beard
+  - a woman with wavy brown hair wearing lipstick
+  - a young man with a goatee and a mustache
+  - a smiling woman with bangs and earrings
+  - a bald older man
+  - a young woman with straight black hair and heavy makeup
+
+out_dir: outputs/diffusion
+seed: 0

@@ -21,13 +21,12 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
-from PIL import Image
 from torch.utils.data import DataLoader
 
 from data.tokenizer import make_tokenizer
 from models.gan import Discriminator, Generator
 from models.text_encoder import TextEncoder
-from training.common import build_dataset, ema_update, load_latest, make_ema, save_ckpt
+from training.common import build_dataset, ema_update, evaluate_fid, load_latest, make_ema, save_ckpt, save_grid
 from utils.config import load_config
 from utils.seed import set_seed
 
@@ -52,14 +51,6 @@ class GANSampler:
             img = self.G(z, cond)
             out.append(((img.clamp(-1, 1) + 1) * 127.5).round().byte().permute(0, 2, 3, 1).cpu().numpy())
         return np.concatenate(out)
-
-
-def save_grid(images: np.ndarray, rows: int, path: Path) -> None:
-    """images [rows*cols, 64, 64, 3] -> one PNG grid (one row per prompt)."""
-    cols = len(images) // rows
-    grid = images.reshape(rows, cols, 64, 64, 3).transpose(0, 2, 1, 3, 4).reshape(rows * 64, cols * 64, 3)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(grid).save(path)
 
 
 def _infinite(loader):
@@ -148,20 +139,6 @@ def run_gan(cfg: dict) -> int:
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
     print("metrics", metrics)
     return start
-
-
-def evaluate_fid(cfg, data_cfg, sampler, tok, device) -> dict:
-    """Generate fid_samples images from TEST captions and compare with the same number of real test images."""
-    import random
-    from evaluation.fid_kid import compute_fid_kid
-    test_ds = build_dataset(data_cfg, "test", tok)
-    n = min(cfg["fid_samples"], len(test_ds))
-    rng = random.Random(0)
-    ids = test_ds.ids[:n]
-    prompts = [test_ds.caption_for(i, rng)[0] for i in ids]
-    fake = sampler.sample(prompts, n=1, seed=0)
-    real = np.stack([np.array(test_ds.cache[p]) for p in test_ds.cache_pos[:n]])
-    return compute_fid_kid(fake, real, device)
 
 
 if __name__ == "__main__":

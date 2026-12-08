@@ -99,3 +99,17 @@ def fake_f2t(tmp_path) -> list:
         p.write_text(json.dumps(rows), encoding="utf-8")
         paths.append(str(p))
     return paths
+
+
+@pytest.fixture
+def tiny_diffusion_cfg(tiny_gan_cfg) -> dict:
+    """A complete, tiny diffusion config on the same fake data (CPU-sized U-Net, 50 noise levels, no FID)."""
+    keep = ("data_config", "tokenizer", "num_workers", "seed", "sample_prompts")
+    cfg = {k: tiny_gan_cfg[k] for k in keep}
+    cfg.update({"model": "diffusion", "text_dim": 16, "text_layers": 1, "text_heads": 2,
+                "base_ch": 32, "ch_mult": [1, 2, 2], "num_res_blocks": 1, "attn_res": [16], "attn_heads": 2,
+                "dropout": 0.0, "cond_mode": "cross", "T": 50, "steps": 4, "batch_size": 2, "lr": 1e-4,
+                "warmup": 2, "weight_decay": 0.0, "grad_clip": 1.0, "ema_decay": 0.9999, "p_uncond": 0.1,
+                "amp": False, "ckpt_every": 2, "snapshot_steps": [], "sample_every": 2, "sample_guidance": 3.0,
+                "sample_steps": 3, "fid_samples": 0})
+    return cfg
