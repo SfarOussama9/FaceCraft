@@ -26,10 +26,17 @@ class TextEncoder(nn.Module):
         self.encoder = nn.TransformerEncoder(layer, num_layers=layers, enable_nested_tensor=False)
         self.norm = nn.LayerNorm(dim)
 
+    @staticmethod
+    def padding_mask(token_ids: torch.Tensor, pad_id: int) -> torch.Tensor:
+        """True where the position is padding (to be ignored). The first token is always kept,
+        so even the empty prompt "" has one visible token (an all-masked row would give NaN)."""
+        pad = token_ids == pad_id
+        pad[:, 0] = False
+        return pad
+
     def forward(self, token_ids: torch.Tensor):
-        pad = token_ids == self.pad_id               # True where the position is padding
-        pad[:, 0] = False                            # always keep the first token (avoids an all-masked row)
-        x = self.token_emb(token_ids) + self.pos_emb[:, : token_ids.shape[1]]
+        pad = self.padding_mask(token_ids, self.pad_id)
+        x =self.token_emb(token_ids) + self.pos_emb[:, : token_ids.shape[1]]
         x = self.encoder(x, src_key_padding_mask=pad)
         tokens = self.norm(x)
         keep = (~pad).unsqueeze(-1).float()
