@@ -32,6 +32,7 @@ snapshot_steps: [60000, 140000]  # kept as step_XXXXXX.pt: ablations compare at 
 sample_every: 5000
 sample_guidance: 3.0
 sample_steps: 50
+sample_batch: 16         # images per U-Net call when sampling during training (x2 with guidance); 8 GB GPU
 fid_samples: 5000        # quick FID at the end (final evaluation uses 10k)
 
 # Fixed prompts for the sample grids (avoid the held-out pairs in configs/data.yaml)

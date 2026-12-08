@@ -83,3 +83,36 @@ def test_sampler_guidance_one_skips_uncond(tiny_diffusion_cfg):
     sizes.clear()
     s.sample(["a", "b"], n=2, seed=0, steps=3, guidance=3.0)
     assert sizes == [8, 8, 8]
+
+
+def test_training_sample_grids_use_the_small_sample_batch(tmp_path, tiny_diffusion_cfg, monkeypatch):
+    # Regression: in-loop grids ran 64 images (128 with guidance) through the U-Net in one batch on top of the
+    # training memory; on an 8 GB GPU that spills to system RAM (crawl) or crashes at step 5000.
+    from training import train_diffusion as td
+    seen, real_sample = [], td.DiffusionSampler.sample
+
+    def spy(self, *args, **kwargs):
+        seen.append(kwargs.get("batch"))
+        return real_sample(self, *args, **kwargs)
+
+    monkeypatch.setattr(td.DiffusionSampler, "sample", spy)
+    td.run_diffusion(dict(tiny_diffusion_cfg, out_dir=str(tmp_path), steps=2, sample_batch=4))
+    assert seen == [4]
+
+
+def test_evaluate_fid_samples_in_the_given_batch(tiny_diffusion_cfg, monkeypatch):
+    import evaluation.fid_kid as fid_kid
+    from data.tokenizer import make_tokenizer
+    from training.common import evaluate_fid
+    from utils.config import load_config
+    monkeypatch.setattr(fid_kid, "compute_fid_kid", lambda fake, real, device: {"fid": 0.0})
+
+    class RecordingSampler:
+        def sample(self, prompts, n=1, seed=0, batch=None, **kwargs):
+            self.batch = batch
+            return np.zeros((len(prompts) * n, 64, 64, 3), np.uint8)
+
+    s = RecordingSampler()
+    evaluate_fid(dict(tiny_diffusion_cfg, fid_samples=2), load_config(tiny_diffusion_cfg["data_config"]), s,
+                 make_tokenizer("hash"), "cpu", batch=4)
+    assert s.batch == 4

@@ -10,6 +10,7 @@ import contextlib
 import copy
 import glob
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -26,6 +27,19 @@ def _opt_state(optimizer):
     return optimizer.state_dict()
 
 
+def _replace_with_retry(src: Path, dst: Path, tries: int = 30, wait_s: float = 2.0) -> None:
+    """os.replace, retried: on Windows it fails while any other process (generate.py, an antivirus scan)
+    has the old checkpoint open. A short wait is far better than crashing a run that has trained for hours."""
+    for attempt in range(tries):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(wait_s)
+
+
 def save_ckpt(path, model, ema, optimizer, step: int, cfg: dict) -> None:
     """Write the checkpoint atomically (a crash mid-save never corrupts the previous one)."""
     path = Path(path)
@@ -34,7 +48,7 @@ def save_ckpt(path, model, ema, optimizer, step: int, cfg: dict) -> None:
              "optimizer": _opt_state(optimizer), "step": step}
     tmp = path.with_suffix(".tmp")
     torch.save(state, tmp)
-    os.replace(tmp, path)
+    _replace_with_retry(tmp, path)
     with open(path.with_suffix(".yaml"), "w", encoding="utf-8") as f:
         yaml.safe_dump(cfg, f, sort_keys=False)
 
@@ -108,8 +122,9 @@ def save_grid(images: np.ndarray, rows: int, path: Path) -> None:
     Image.fromarray(grid).save(path)
 
 
-def evaluate_fid(cfg, data_cfg, sampler, tok, device) -> dict:
-    """Generate fid_samples images from TEST captions and compare with the same number of real test images."""
+def evaluate_fid(cfg, data_cfg, sampler, tok, device, batch: int = 256) -> dict:
+    """Generate fid_samples images from TEST captions and compare with the same number of real test images.
+    `batch` = images generated at once (keep it small for the diffusion model on an 8 GB GPU)."""
     import random
     from evaluation.fid_kid import compute_fid_kid
     test_ds = build_dataset(data_cfg, "test", tok)
@@ -117,6 +132,6 @@ def evaluate_fid(cfg, data_cfg, sampler, tok, device) -> dict:
     rng = random.Random(0)
     ids = test_ds.ids[:n]
     prompts = [test_ds.caption_for(i, rng)[0] for i in ids]
-    fake = sampler.sample(prompts, n=1, seed=0)
+    fake = sampler.sample(prompts, n=1, seed=0, batch=batch)
     real = np.stack([np.array(test_ds.cache[p]) for p in test_ds.cache_pos[:n]])
     return compute_fid_kid(fake, real, device)

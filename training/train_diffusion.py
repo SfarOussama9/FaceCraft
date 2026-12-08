@@ -201,7 +201,9 @@ def run_diffusion(cfg: dict) -> int:
                 print(f"step {step}/{cfg['steps']}  loss {loss.item():.4f}  {speed:.2f} it/s  ETA {eta_h:.1f} h", flush=True)
         if step % cfg["sample_every"] == 0:
             grid = sampler.sample(cfg["sample_prompts"], n=8, seed=123, guidance=cfg["sample_guidance"],
-                                  steps=cfg["sample_steps"])
+                                  steps=cfg["sample_steps"], batch=cfg["sample_batch"])   # small: training memory is still in use
+            if device == "cuda":
+                torch.cuda.empty_cache()                                # give the sampling memory back to training
             save_grid(grid, len(cfg["sample_prompts"]), out / "samples" / f"step_{step:06d}.png")
         if step % cfg["ckpt_every"] == 0:
             save_ckpt(out / "last.pt", nets, ema, opt, step, cfg)
@@ -212,7 +214,7 @@ def run_diffusion(cfg: dict) -> int:
 
     metrics = {"step": step, "train_seconds_this_session": round(time.time() - t0)}
     if cfg.get("fid_samples", 0) > 0:
-        metrics.update(evaluate_fid(cfg, data_cfg, sampler, tok, device))
+        metrics.update(evaluate_fid(cfg, data_cfg, sampler, tok, device, batch=cfg["sample_batch"]))
         metrics.update({"guidance": 3.0, "ddim_steps": 50})
     (out / "metrics.json").write_text(json.dumps(metrics, indent=2))
     print("metrics", metrics)

@@ -41,3 +41,14 @@ def test_load_sampler_picks_the_right_kind(tmp_path, tiny_gan_cfg, tiny_diffusio
     run_diffusion(dict(tiny_diffusion_cfg, out_dir=str(tmp_path / "diffusion"), steps=2))
     assert isinstance(load_sampler(tmp_path / "gan", "cpu"), GANSampler)
     assert isinstance(load_sampler(tmp_path / "diffusion", "cpu"), DiffusionSampler)
+
+
+def test_load_sampler_from_a_snapshot_file(tmp_path, tiny_diffusion_cfg):
+    # Evaluation/demo work during a long run must read a snapshot, never the live last.pt (Windows file locks).
+    from scripts.generate import load_sampler
+    from training.train_diffusion import DiffusionSampler, run_diffusion
+    run_dir = tmp_path / "diffusion"
+    run_diffusion(dict(tiny_diffusion_cfg, out_dir=str(run_dir), steps=2, snapshot_steps=[2]))
+    (run_dir / "last.pt").unlink()
+    (run_dir / "last.yaml").unlink()
+    assert isinstance(load_sampler(run_dir, "cpu", ckpt=run_dir / "step_000002.pt"), DiffusionSampler)

@@ -33,13 +33,18 @@ def _ema_part(ema: dict, prefix: str) -> dict:
     return {k[len(prefix):]: v for k, v in ema.items() if k.startswith(prefix)}
 
 
-def load_sampler(run_dir, device=None):
-    """Load the EMA (smoothed) weights of a run and return its sampler: DiffusionSampler or GANSampler."""
+def load_sampler(run_dir, device=None, ckpt=None):
+    """Load the EMA (smoothed) weights of a run and return its sampler: DiffusionSampler or GANSampler.
+
+    ckpt: a specific checkpoint file, e.g. <run>/step_060000.pt (default <run>/last.pt). While a run is still
+    training, use a snapshot: reading last.pt can block the trainer from replacing it on Windows.
+    """
     run_dir = Path(run_dir)
-    cfg = load_config(run_dir / "last.yaml")                     # the config saved with the checkpoint
+    ckpt = Path(ckpt) if ckpt else run_dir / "last.pt"
+    cfg = load_config(ckpt.with_suffix(".yaml"))                 # the config saved next to the checkpoint
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     tok = make_tokenizer(cfg.get("tokenizer", "clip"))
-    ema = torch.load(run_dir / "last.pt", map_location="cpu", weights_only=False)["ema"]
+    ema = torch.load(ckpt, map_location="cpu", weights_only=False)["ema"]
     if cfg.get("model", "gan") == "diffusion":
         unet, text = build_diffusion_models(cfg, tok)
         unet.load_state_dict(_ema_part(ema, "unet."))
@@ -53,9 +58,9 @@ def load_sampler(run_dir, device=None):
 
 
 def generate(prompts: list, n: int = 8, seed: int = 0, run_dir: str = "outputs/diffusion", out: str = "generated.png",
-             guidance: float = 3.0, steps: int = 50) -> str:
-    """Draw n faces per prompt with the model in run_dir and save them as one grid."""
-    images = load_sampler(run_dir).sample(prompts, n=n, seed=seed, guidance=guidance, steps=steps)
+             guidance: float = 3.0, steps: int = 50, ckpt: str = None) -> str:
+    """Draw n faces per prompt with the model in run_dir (or a specific checkpoint file) and save them as one grid."""
+    images = load_sampler(run_dir, ckpt=ckpt).sample(prompts, n=n, seed=seed, guidance=guidance, steps=steps)
     save_grid(images, len(prompts), Path(out))
     return str(out)
 
@@ -69,8 +74,9 @@ if __name__ == "__main__":
     ap.add_argument("--out", default="generated.png")
     ap.add_argument("--guidance", type=float, default=3.0, help="diffusion: how strongly to follow the text (1 = off)")
     ap.add_argument("--steps", type=int, default=50, help="diffusion: DDIM denoising steps (more = slower, finer)")
+    ap.add_argument("--ckpt", default=None, help="a specific checkpoint, e.g. outputs/diffusion/step_060000.pt")
     a = ap.parse_args()
-    path = generate(a.prompts, a.n, a.seed, a.run, a.out, a.guidance, a.steps)
+    path = generate(a.prompts, a.n, a.seed, a.run, a.out, a.guidance, a.steps, a.ckpt)
     print(f"saved {path}")
     if os.name == "nt":
         os.startfile(os.path.abspath(path))                       # open the image on Windows

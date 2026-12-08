@@ -111,5 +111,5 @@ def tiny_diffusion_cfg(tiny_gan_cfg) -> dict:
                 "dropout": 0.0, "cond_mode": "cross", "T": 50, "steps": 4, "batch_size": 2, "lr": 1e-4,
                 "warmup": 2, "weight_decay": 0.0, "grad_clip": 1.0, "ema_decay": 0.9999, "p_uncond": 0.1,
                 "amp": False, "ckpt_every": 2, "snapshot_steps": [], "sample_every": 2, "sample_guidance": 3.0,
-                "sample_steps": 3, "fid_samples": 0})
+                "sample_steps": 3, "sample_batch": 64, "fid_samples": 0})
     return cfg
