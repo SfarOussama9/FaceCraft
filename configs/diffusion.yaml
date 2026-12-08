@@ -16,8 +16,8 @@ dropout: 0.1
 cond_mode: cross         # "pooled" = ablation E3
 
 T: 1000                  # diffusion steps (cosine schedule, predict the noise)
-steps: 150000            # spec §4.1 target; lowered in Task 5 only if the measured speed can't reach it by 13 Dec
-batch_size: 64
+steps: 300000            # = spec's 150k steps x batch 64 in images seen (9.6M); measured 2.32 it/s on RTX 4070 Laptop -> ~36 h
+batch_size: 32           # 64 needs 12.3 GB > 8 GB VRAM (spills to RAM: 0.11 it/s); GPU saturates at ~75 img/s anyway
 lr: 1.0e-4               # AdamW
 warmup: 1000             # linear lr warm-up steps
 weight_decay: 0.0
@@ -28,7 +28,7 @@ amp: true                # float16 mixed precision on GPU
 num_workers: 4
 
 ckpt_every: 2000
-snapshot_steps: [30000, 70000]   # kept as step_XXXXXX.pt: ablations compare at equal steps; eval/demo start early
+snapshot_steps: [60000, 140000]  # kept as step_XXXXXX.pt: ablations compare at equal steps; eval/demo start early
 sample_every: 5000
 sample_guidance: 3.0
 sample_steps: 50

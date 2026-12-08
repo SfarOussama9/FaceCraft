@@ -25,6 +25,7 @@ Team: **Oussama Sfar · Ines Turki · Feriel Charrad · Yasmine Jedidi**
 | Attribute classifier | Mean test accuracy over 40 attributes | **91.5 %** (majority baseline 79.9 %) |
 | | Eyeglasses / Hat / Bald / Male | 99.7 % / 99.1 % / 99.0 % / 98.3 % |
 | GAN baseline (10k G-steps) | FID / KID (5,000 test captions) | **48.7** / 0.037 |
+| Diffusion model (core) | Main run in progress: 300k steps × batch 32 (~36 h on an RTX 4070 Laptop) | results soon |
 
 GAN samples (one row per prompt, same seeds) — step 1,000 vs. step 10,000:
 
