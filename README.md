@@ -70,7 +70,9 @@ python -m data.preprocess --config configs/data.yaml
 ```bash
 python -m training.train_classifier --config configs/classifier.yaml   # ~1 h on an RTX 4070
 python -m training.train_gan        --config configs/gan.yaml          # ~2.5 h; resumes automatically
-python scripts/generate.py "a smiling young woman with blond hair" --n 8 --seed 0
+python -m training.train_diffusion  --config configs/diffusion.yaml    # the core model; long, resumes automatically
+python scripts/generate.py "a smiling young woman with blond hair" --n 8 --seed 0                  # diffusion model
+python scripts/generate.py "a smiling young woman with blond hair" --run outputs/gan             # GAN baseline
 ```
 Every script saves `outputs/<run>/last.pt` and **resumes** if restarted. Running on Kaggle: see [`docs/KAGGLE.md`](docs/KAGGLE.md).
 
