@@ -18,6 +18,7 @@ import argparse
 import csv
 import json
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -34,6 +35,19 @@ from training.common import (amp_context, build_dataset, ema_update, evaluate_fi
                              save_ckpt, save_grid)
 from utils.config import load_config
 from utils.seed import set_seed
+
+
+# Exit code meaning "planned stop, start me again right away" (scripts/train_until_done.ps1 knows it).
+RESTART_EXIT_CODE = 75
+
+
+class RestartRequested(Exception):
+    """Raised after an in-loop sample grid when cfg["restart_after_sample"] is set.
+
+    Why: on an 8 GB laptop GPU training fills almost all memory. Sampling the grid inside the training
+    process fragments it, part of it spills into (slow) system RAM, and training stays ~10-40% slower
+    until the process restarts. So we save, exit, and let the watchdog start a fresh process (~1 min).
+    """
 
 
 # ---------------------------------------------------------------- small pure helpers (unit-tested)
@@ -153,6 +167,7 @@ def run_diffusion(cfg: dict) -> int:
     start = step = load_latest(out, nets, ema, opt)
     if start:
         print(f"resumed from step {start}")
+        set_seed(cfg["seed"] + start)           # new randomness (data order, noise) instead of replaying session 1
     sampler = DiffusionSampler(ema["unet"], ema["text"], diffusion, tok, device)
     empty_ids = tok([""])[0]
     drop_gen = torch.Generator().manual_seed(cfg["seed"] + start)   # caption dropout randomness
@@ -209,6 +224,12 @@ def run_diffusion(cfg: dict) -> int:
             save_ckpt(out / "last.pt", nets, ema, opt, step, cfg)
         if step in cfg.get("snapshot_steps", []):
             save_ckpt(out / f"step_{step:06d}.pt", nets, ema, opt, step, cfg)
+        if cfg.get("restart_after_sample") and step % cfg["sample_every"] == 0 and step < cfg["steps"]:
+            if step % cfg["ckpt_every"] != 0:
+                save_ckpt(out / "last.pt", nets, ema, opt, step, cfg)
+            log_f.close()
+            print(f"step {step}: sample grid done, restarting for clean GPU memory", flush=True)
+            raise RestartRequested(step)
     save_ckpt(out / "last.pt", nets, ema, opt, step, cfg)
     log_f.close()
 
@@ -235,4 +256,7 @@ if __name__ == "__main__":
         c["out_dir"] = a.out_dir
     if a.fid_samples is not None:
         c["fid_samples"] = a.fid_samples
-    run_diffusion(c)
+    try:
+        run_diffusion(c)
+    except RestartRequested:
+        sys.exit(RESTART_EXIT_CODE)

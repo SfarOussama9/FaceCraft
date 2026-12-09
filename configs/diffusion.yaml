@@ -29,7 +29,8 @@ num_workers: 4
 
 ckpt_every: 2000
 snapshot_steps: [60000, 140000]  # kept as step_XXXXXX.pt: ablations compare at equal steps; eval/demo start early
-sample_every: 5000
+sample_every: 20000
+restart_after_sample: true     # in-loop grids fragment the near-full 8 GB VRAM -> save, exit (code 75), watchdog restarts
 sample_guidance: 3.0
 sample_steps: 50
 sample_batch: 16         # images per U-Net call when sampling during training (x2 with guidance); 8 GB GPU

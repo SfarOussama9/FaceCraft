@@ -50,6 +50,33 @@ def test_diffusion_resumes_and_snapshots(tmp_path, tiny_diffusion_cfg):
     assert yaml.safe_load((tmp_path / "last.yaml").read_text())["model"] == "diffusion"
 
 
+def test_restart_after_sample_grid(tmp_path, tiny_diffusion_cfg):
+    """With restart_after_sample, training stops right after each in-loop grid (fresh process = clean
+    GPU memory), with last.pt and any snapshot saved; at the final step it finishes normally instead."""
+    from training.common import load_latest
+    from training.train_diffusion import RestartRequested, run_diffusion
+    cfg = dict(tiny_diffusion_cfg, out_dir=str(tmp_path), steps=4, sample_every=2, ckpt_every=100,
+               snapshot_steps=[2], restart_after_sample=True)
+    with pytest.raises(RestartRequested):
+        run_diffusion(cfg)
+    assert torch.load(tmp_path / "last.pt", map_location="cpu", weights_only=False)["step"] == 2
+    assert (tmp_path / "step_000002.pt").exists() and (tmp_path / "samples/step_000002.png").exists()
+    assert not (tmp_path / "metrics.json").exists()            # did not "finish"
+    assert run_diffusion(cfg) == 2                              # resumes; step 4 = last step -> no restart
+    assert (tmp_path / "metrics.json").exists()
+
+
+def test_resume_reseeds_randomness(tmp_path, tiny_diffusion_cfg, monkeypatch):
+    """A resumed run must not replay the same random sequence (data order, noise) as the first session."""
+    import training.train_diffusion as td
+    seeds = []
+    monkeypatch.setattr(td, "set_seed", lambda s: seeds.append(s))
+    cfg = dict(tiny_diffusion_cfg, out_dir=str(tmp_path))
+    td.run_diffusion(dict(cfg, steps=2))
+    td.run_diffusion(dict(cfg, steps=4))
+    assert seeds[-1] == cfg["seed"] + 2
+
+
 def _tiny_sampler(cfg):
     from data.tokenizer import make_tokenizer
     from models.diffusion import GaussianDiffusion

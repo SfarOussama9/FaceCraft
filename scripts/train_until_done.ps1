@@ -5,6 +5,8 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\train_until_done.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\train_until_done.ps1 -Module training.train_gan -Config configs/gan.yaml
 #
+# Exit code 75 = planned restart (the trainer stops after each sample grid to get clean GPU memory, see
+# RestartRequested in training/train_diffusion.py): started again at once, not counted as a failure.
 # Stops when the script exits normally (exit code 0 = training finished) or after MaxRestarts failures.
 # Every start and exit is logged to outputs_<name>.watchdog.log; training output goes to outputs_<name>.log.
 param(
@@ -20,8 +22,9 @@ $name = ($Module -split "\.")[-1] -replace "^train_", ""
 $log = Join-Path $repo "outputs_$name.log"
 $watchdog = Join-Path $repo "outputs_$name.watchdog.log"
 
-for ($attempt = 0; $attempt -le $MaxRestarts; $attempt++) {
-    Add-Content $watchdog "$(Get-Date -Format s) start attempt $attempt"
+$failures = 0
+while ($true) {
+    Add-Content $watchdog "$(Get-Date -Format s) start (failures so far: $failures)"
     # Append, don't overwrite: the log keeps every session. stderr goes to the same file.
     & cmd /c "`"$Python`" -m $Module --config $Config >> `"$log`" 2>&1"
     $code = $LASTEXITCODE
@@ -30,7 +33,11 @@ for ($attempt = 0; $attempt -le $MaxRestarts; $attempt++) {
         Add-Content $watchdog "$(Get-Date -Format s) finished"
         exit 0
     }
+    if ($code -eq 75) { continue }             # planned restart after a sample grid
+    $failures++
+    if ($failures -gt $MaxRestarts) {
+        Add-Content $watchdog "$(Get-Date -Format s) giving up after $MaxRestarts restarts"
+        exit 1
+    }
     Start-Sleep -Seconds $WaitSeconds          # give the GPU driver time to recover after a reset
 }
-Add-Content $watchdog "$(Get-Date -Format s) giving up after $MaxRestarts restarts"
-exit 1
