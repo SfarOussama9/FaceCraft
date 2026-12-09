@@ -65,10 +65,17 @@ class GaussianDiffusion:
         return F.mse_loss(model_fn(self.q_sample(x0, t, noise), t), noise)
 
     def ddim_timesteps(self, steps: int) -> torch.Tensor:
-        """`steps` timesteps from T-1 (pure noise) down to 0 (clean), evenly spaced."""
+        """`steps` timesteps from near-pure noise down to 0 (clean), evenly spaced.
+
+        We lay `steps + 1` points from T-1 to 0 and drop the first one, so sampling never starts at T-1.
+        There alpha_bar ~ 2e-9: guessing the clean image divides the model's error by sqrt(alpha_bar)
+        (~20,000x), clipping turns that guess into a flat saturated colour, and every later step inherits
+        it (strong colour tints). One spacing lower (t = 979 for 50 steps) the noise is still essentially
+        pure, but the factor is only ~32x. Measured on our checkpoint: colour spread 75 -> 38 (real data ~30).
+        """
         if not 1 <= steps <= self.T:
             raise ValueError(f"steps must be between 1 and {self.T}, got {steps}")
-        ts = torch.linspace(self.T - 1, 0, steps).round().long()
+        ts = torch.linspace(self.T - 1, 0, steps + 1)[1:].round().long()
         return torch.unique_consecutive(ts)                                 # rounding never repeats a step
 
     @torch.no_grad()

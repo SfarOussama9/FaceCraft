@@ -42,8 +42,11 @@ def test_ddim_with_perfect_model_recovers_image():
 def test_ddim_timesteps():
     d = GaussianDiffusion(1000)
     ts = d.ddim_timesteps(50)
-    assert len(ts) == 50 and ts[0] == 999 and ts[-1] == 0 and (ts[1:] < ts[:-1]).all()
-    assert d.ddim_timesteps(1).tolist() == [999]
+    assert len(ts) == 50 and ts[-1] == 0 and (ts[1:] < ts[:-1]).all()
+    # Never start at T-1: there alpha_bar ~ 2e-9, so the clean-image guess divides the model's error by
+    # ~5e-5 and clipping turns it into a flat saturated colour (the "colour tint" bug). Start one spacing lower.
+    assert ts[0] == 979 and d.alphas_cumprod[ts[0]] > 1e-4
+    assert d.ddim_timesteps(1000).max() < 999
     with pytest.raises(ValueError):
         d.ddim_timesteps(0)
     with pytest.raises(ValueError):
