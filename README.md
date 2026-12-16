@@ -15,8 +15,8 @@ Team: **Oussama Sfar · Ines Turki · Feriel Charrad · Yasmine Jedidi**
 | **Data pipeline** | CelebA (202,599 faces, 40 attributes) + CelebA-Dialog (fine-grained levels) + Face2Text (18,690 human descriptions) → 64×64 cache, captions from 3 sources, CLIP-BPE tokens | ✅ |
 | **Attribute classifier** ("the judge") | ResNet-18 trained from scratch; checks whether a generated face has what the prompt asked for | ✅ 91.5 % test acc. |
 | **GAN baseline** | Transformer text encoder + conditional-BatchNorm generator + spectral-norm projection discriminator, hinge loss with mismatched-caption term | ✅ FID 48.7 |
-| **Diffusion model** (core) | U-Net denoiser with cross-attention to text, classifier-free guidance, DDIM sampling | 🚧 Deliverable 3 |
-| **Gradio demo** | Prompt box, guidance slider, diffusion vs. GAN side by side | 🚧 Deliverable 3 |
+| **Diffusion model** (core) | U-Net denoiser with cross-attention to text, classifier-free guidance, DDIM sampling | ✅ FID 11.7 (300k steps) |
+| **Gradio demo** | Prompt → faces, guidance comparison, live denoising animation, per-word attention maps | ✅ (GAN tab: 🚧) |
 
 ## Results so far (Deliverable 2)
 
@@ -75,6 +75,13 @@ python -m training.train_diffusion  --config configs/diffusion.yaml    # the cor
 python scripts/generate.py "a smiling young woman with blond hair" --n 8 --seed 0                  # diffusion model
 python scripts/generate.py "a smiling young woman with blond hair" --run outputs/gan             # GAN baseline
 ```
+### Live demo
+```bash
+python -m demo.app                  # opens http://127.0.0.1:7860 ; needs outputs/diffusion/last.pt
+python -m demo.app --share          # + a public link (e.g. to open it on another laptop)
+python -m demo.app --device cpu     # if the GPU is busy (about 4x slower)
+```
+
 Every script saves `outputs/<run>/last.pt` and **resumes** if restarted. Running on Kaggle: see [`docs/KAGGLE.md`](docs/KAGGLE.md).
 
 ## Repository layout
