@@ -57,3 +57,15 @@ def test_cfg_formula():
     c, u = torch.full((2,), 3.0), torch.full((2,), 1.0)
     assert torch.equal(cfg_eps(c, u, 1.0), c) and torch.equal(cfg_eps(c, u, 0.0), u)
     assert torch.equal(cfg_eps(c, u, 3.0), torch.full((2,), 7.0))
+
+
+def test_ddim_callback_sees_every_step_without_changing_the_result():
+    # The demo shows the denoising step by step: the callback gets (step index, t, noisy x_t, clean guess x0).
+    d, x0, x_T = GaussianDiffusion(1000), torch.rand(2, 3, 8, 8) * 1.8 - 0.9, torch.randn(2, 3, 8, 8)
+    seen = []
+    out = d.ddim_sample(_oracle(d, x0), x_T, steps=10,
+                        callback=lambda i, t, x_t, x0_pred: seen.append((i, t, x_t.shape, x0_pred.shape)))
+    assert [s[0] for s in seen] == list(range(10))
+    assert [s[1] for s in seen] == d.ddim_timesteps(10).tolist()
+    assert all(s[2] == s[3] == x_T.shape for s in seen)
+    assert torch.equal(out, d.ddim_sample(_oracle(d, x0), x_T, steps=10))   # same image with or without it

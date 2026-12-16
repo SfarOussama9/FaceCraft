@@ -79,8 +79,13 @@ class GaussianDiffusion:
         return torch.unique_consecutive(ts)                                 # rounding never repeats a step
 
     @torch.no_grad()
-    def ddim_sample(self, model_fn, x_T: torch.Tensor, steps: int) -> torch.Tensor:
-        """Deterministic DDIM (eta = 0): from noise x_T to a clean image in `steps` jumps."""
+    def ddim_sample(self, model_fn, x_T: torch.Tensor, steps: int, callback=None) -> torch.Tensor:
+        """Deterministic DDIM (eta = 0): from noise x_T to a clean image in `steps` jumps.
+
+        callback(i, t, x_t, x0_pred), optional: called at every jump with the current noisy image and the model's
+        current guess of the clean image (the demo uses it to show the denoising and to read attention maps).
+        It only watches: the result is the same with or without it.
+        """
         ts = self.ddim_timesteps(steps).tolist()
         x = x_T
         for i, t in enumerate(ts):
@@ -91,6 +96,8 @@ class GaussianDiffusion:
             # Guess the clean image by removing that noise; clip to the valid pixel range [-1, 1]
             # (clipping matters a lot with strong guidance, which can push values out of range).
             x0_pred = ((x - (1 - a_t).sqrt() * eps) / a_t.sqrt()).clamp(-1, 1)
+            if callback is not None:
+                callback(i, t, x, x0_pred)
             # Re-derive the noise so that it agrees with the clipped clean-image guess.
             eps = (x - a_t.sqrt() * x0_pred) / (1 - a_t).sqrt()
             # Re-noise the clean guess to the next (lower) noise level, reusing the same noise direction.

@@ -107,7 +107,8 @@ class DiffusionSampler:
 
     @torch.no_grad()
     def sample(self, prompts: list, n: int = 1, seed: int = 0, guidance: float = 3.0, steps: int = 50,
-               batch: int = 64) -> np.ndarray:
+               batch: int = 64, callback=None) -> np.ndarray:
+        """callback: optional, passed to ddim_sample (called at every denoising jump, once per batch of images)."""
         self.unet.eval()
         self.text.eval()
         all_prompts = [p for p in prompts for _ in range(n)]          # n images per prompt, grouped
@@ -131,7 +132,7 @@ class DiffusionSampler:
                         eps = self.unet(torch.cat([x, x]), torch.cat([t, t]), *ctx).float()
                     eps_cond, eps_uncond = eps.chunk(2)
                     return cfg_eps(eps_cond, eps_uncond, guidance)
-            img = self.diffusion.ddim_sample(model_fn, noise[i:i + batch].to(self.device), steps)
+            img = self.diffusion.ddim_sample(model_fn, noise[i:i + batch].to(self.device), steps, callback)
             out.append(((img.clamp(-1, 1) + 1) * 127.5).round().byte().permute(0, 2, 3, 1).cpu().numpy())
         return np.concatenate(out)
 
