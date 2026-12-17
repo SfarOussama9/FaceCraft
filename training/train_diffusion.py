@@ -107,14 +107,16 @@ class DiffusionSampler:
 
     @torch.no_grad()
     def sample(self, prompts: list, n: int = 1, seed: int = 0, guidance: float = 3.0, steps: int = 50,
-               batch: int = 64, callback=None) -> np.ndarray:
-        """callback: optional, passed to ddim_sample (called at every denoising jump, once per batch of images)."""
+               batch: int = 64, callback=None, noise: torch.Tensor = None) -> np.ndarray:
+        """callback: optional, passed to ddim_sample (called at every denoising jump, once per batch of images).
+        noise: optional starting noise [len(prompts) * n, 3, H, W]; by default it is drawn from `seed`."""
         self.unet.eval()
         self.text.eval()
         all_prompts = [p for p in prompts for _ in range(n)]          # n images per prompt, grouped
         size = self.unet.img_size
         # Draw ALL starting noise at once from the seed: the same seed gives the same faces whatever the batch size.
-        noise = torch.randn(len(all_prompts), 3, size, size, generator=torch.Generator("cpu").manual_seed(seed))
+        if noise is None:
+            noise = torch.randn(len(all_prompts), 3, size, size, generator=torch.Generator("cpu").manual_seed(seed))
         uncond = self._encode([""])                                    # the empty prompt, for guidance
         out = []
         for i in range(0, len(all_prompts), batch):

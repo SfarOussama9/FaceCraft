@@ -143,3 +143,13 @@ def test_evaluate_fid_samples_in_the_given_batch(tiny_diffusion_cfg, monkeypatch
     evaluate_fid(dict(tiny_diffusion_cfg, fid_samples=2), load_config(tiny_diffusion_cfg["data_config"]), s,
                  make_tokenizer("hash"), "cpu", batch=4)
     assert s.batch == 4
+
+
+def test_sampler_accepts_given_starting_noise(tiny_diffusion_cfg):
+    # The demo gives every face its own noise, so one face can be re-made alone (attention, guidance comparison).
+    import torch
+    s = _tiny_sampler(tiny_diffusion_cfg)
+    noise = torch.randn(2, 3, 64, 64, generator=torch.Generator("cpu").manual_seed(9))
+    both = s.sample(["a man"], n=2, steps=3, noise=noise)
+    second = s.sample(["a man"], n=1, steps=3, noise=noise[1:])
+    assert np.abs(both[1].astype(int) - second[0].astype(int)).max() <= 1
