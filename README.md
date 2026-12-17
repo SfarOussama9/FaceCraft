@@ -16,7 +16,7 @@ Team: **Oussama Sfar · Ines Turki · Feriel Charrad · Yasmine Jedidi**
 | **Attribute classifier** ("the judge") | ResNet-18 trained from scratch; checks whether a generated face has what the prompt asked for | ✅ 91.5 % test acc. |
 | **GAN baseline** | Transformer text encoder + conditional-BatchNorm generator + spectral-norm projection discriminator, hinge loss with mismatched-caption term | ✅ FID 48.7 |
 | **Diffusion model** (core) | U-Net denoiser with cross-attention to text, classifier-free guidance, DDIM sampling | ✅ FID 11.7 (300k steps) |
-| **Gradio demo** | Prompt → faces, guidance comparison, live denoising animation, per-word attention maps | ✅ (GAN tab: 🚧) |
+| **Web demo** | Prompt → faces developing out of noise; click a face for its denoising steps, per-word attention and guidance comparison | ✅ |
 
 ## Results so far (Deliverable 2)
 
@@ -78,7 +78,7 @@ python scripts/generate.py "a smiling young woman with blond hair" --run outputs
 ### Live demo
 ```bash
 python -m demo.app                  # opens http://127.0.0.1:7860 ; needs outputs/diffusion/last.pt
-python -m demo.app --share          # + a public link (e.g. to open it on another laptop)
+python -m demo.app --host 0.0.0.0   # also reachable from another device on the same network
 python -m demo.app --device cpu     # if the GPU is busy (about 4x slower)
 ```
 

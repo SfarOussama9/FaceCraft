@@ -1,11 +1,11 @@
-"""The model side of the Gradio demo: load the trained diffusion model once, then answer the four demo questions.
+"""The model side of the web demo: load the trained diffusion model once, then answer the demo's questions.
 
     generate        prompt -> n faces
-    guidance_sweep  the same face at several guidance strengths (shows classifier-free guidance at work)
-    denoise         every DDIM step: the noisy image x_t and the model's current guess of the clean face
-    attention       one face + one heatmap per word: which pixels looked at that word (cross-attention)
+    denoise         the same faces step by step: the noisy image x_t and the model's guess of the clean face
+    guidance_sweep  one of those faces again at several guidance strengths (classifier-free guidance at work)
+    attention       one of those faces + one heatmap per word: which pixels looked at that word (cross-attention)
 
-No Gradio here (see demo/app.py), so all of this is testable on the CPU with a tiny model.
+No web code here (see demo/app.py), so all of this is testable on the CPU with a tiny model.
 Images are uint8 [64, 64, 3]; the helpers at the bottom enlarge them for the screen.
 """
 import re
@@ -62,26 +62,47 @@ class FaceCraftDemo:
         return cls(load_sampler(Path(run_dir), device=device, ckpt=ckpt))
 
     # ------------------------------------------------------------------ the four demo functions
+    # Face k of a request always starts from face_noise(seed, k), so any single face can be made again on its own
+    # (for its attention maps or its guidance comparison) and comes out the same.
+
+    def face_noise(self, seed: int, indices) -> torch.Tensor:
+        """Starting noise of faces `indices` for a seed: [len(indices), 3, 64, 64], one generator per face."""
+        size = self.sampler.unet.img_size
+        return torch.cat([torch.randn(1, 3, size, size, generator=torch.Generator("cpu").manual_seed(seed * 1000 + k))
+                          for k in indices])
 
     def generate(self, prompt: str, n: int = 8, guidance: float = 3.0, steps: int = 50, seed: int = 0) -> list:
-        return list(self.sampler.sample([prompt], n=n, seed=seed, guidance=guidance, steps=steps))
+        """n faces (uint8 [64, 64, 3])."""
+        return list(self.sampler.sample([prompt], n=n, guidance=guidance, steps=steps,
+                                        noise=self.face_noise(seed, range(n))))
 
-    def guidance_sweep(self, prompt: str, seed: int = 0, steps: int = 50, scales=(1, 2, 3, 5, 7)) -> list:
-        """Same starting noise (same seed) for every scale, so only the guidance changes."""
-        return [(w, self.generate(prompt, 1, w, steps, seed)[0]) for w in scales]
+    def denoise(self, prompt: str, n: int = 8, guidance: float = 3.0, steps: int = 50, seed: int = 0) -> list:
+        """The same n faces as generate(), step by step. One dict per DDIM step:
+        {"i", "t", "noisy": uint8 [n,64,64,3] (the image being cleaned), "guess": uint8 [n,64,64,3] (its guess of
+        the final face)}. The last guess is the finished face."""
+        return self.denoise_many([prompt], n, guidance, steps, seed)
 
-    def denoise(self, prompt: str, n: int = 4, guidance: float = 3.0, steps: int = 50, seed: int = 0) -> list:
-        """One dict per DDIM step: {"i", "t", "noisy": uint8 [n,64,64,3], "guess": uint8 [n,64,64,3]}."""
+    def denoise_many(self, prompts: list, n: int = 1, guidance: float = 3.0, steps: int = 50, seed: int = 0) -> list:
+        """Like denoise(), for n faces of each prompt in one batch (faces grouped by prompt). Used for the wall of
+        faces at the top of the page."""
         frames = []
 
         def watch(i, t, x_t, x0_pred):
             frames.append({"i": i, "t": int(t), "noisy": to_uint8(x_t), "guess": to_uint8(x0_pred)})
 
-        self.sampler.sample([prompt], n=n, seed=seed, guidance=guidance, steps=steps, batch=n, callback=watch)
+        total = len(prompts) * n
+        self.sampler.sample(prompts, n=n, guidance=guidance, steps=steps, batch=total, callback=watch,
+                            noise=self.face_noise(seed, range(total)))
         return frames
 
-    def attention(self, prompt: str, guidance: float = 3.0, steps: int = 50, seed: int = 0):
-        """One face, the content words of the prompt, and one heatmap per word: float [W, 64, 64] in [0, 1].
+    def guidance_sweep(self, prompt: str, seed: int = 0, steps: int = 50, scales=(1, 2, 3, 5, 7), index: int = 0):
+        """Face `index` again at several guidance strengths: same starting noise, only the guidance changes."""
+        noise = self.face_noise(seed, [index])
+        return [(w, self.sampler.sample([prompt], n=1, guidance=w, steps=steps, noise=noise)[0]) for w in scales]
+
+    def attention(self, prompt: str, guidance: float = 3.0, steps: int = 50, seed: int = 0, index: int = 0):
+        """Face `index` made again, the content words of the prompt, and one heatmap per word: float [W, 64, 64]
+        in [0, 1].
 
         Every cross-attention layer stores softmax(q k^T / sqrt(d)): for each pixel, how much it looks at
         each token. We average over heads, layers (16x16 and 8x8 maps, enlarged to 64x64) and all denoising
@@ -105,7 +126,8 @@ class FaceCraftDemo:
         for m in layers:
             m.capture = True
         try:
-            face = self.sampler.sample([prompt], n=1, seed=seed, guidance=guidance, steps=steps, callback=watch)[0]
+            face = self.sampler.sample([prompt], n=1, guidance=guidance, steps=steps, callback=watch,
+                                       noise=self.face_noise(seed, [index]))[0]
         finally:
             for m in layers:
                 m.capture, m.last_attn = False, None
@@ -143,10 +165,11 @@ def grid(images: np.ndarray, cols: int) -> np.ndarray:
     return out
 
 
-def overlay(face: np.ndarray, heat: np.ndarray, size: int = 256, alpha: float = 0.55) -> np.ndarray:
-    """Draw a [0, 1] heatmap over the face (bright = this word influenced these pixels a lot)."""
-    from matplotlib import colormaps
+def spotlight(face: np.ndarray, heat: np.ndarray, size: int = 512) -> np.ndarray:
+    """Show where a word acted: pixels with high attention keep their colour, the rest fades to dim grey.
+    heat: [64, 64] in [0, 1] (1 = this pixel looked at the word the most)."""
     big = upscale(face, size).astype(np.float32)
-    h = np.array(Image.fromarray((heat * 255).astype(np.uint8)).resize((size, size), Image.BILINEAR)) / 255.0
-    colour = colormaps["inferno"](h)[..., :3] * 255
-    return (big * (1 - alpha) + colour * alpha).clip(0, 255).astype(np.uint8)
+    h = np.array(Image.fromarray((heat * 255).astype(np.uint8)).resize((size, size), Image.BICUBIC)) / 255.0
+    h = np.clip((h - 0.3) / 0.55, 0, 1)[..., None] ** 0.8               # stretch: weak attention -> fully dimmed
+    grey = big.mean(axis=2, keepdims=True) * 0.2 + 10                  # dim, colourless version of the face
+    return (grey * (1 - h) + big * h).clip(0, 255).astype(np.uint8)
