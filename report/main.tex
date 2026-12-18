@@ -1,0 +1,453 @@
+%===============================================================================
+%                     Deep Learning Final Project Report
+%   Numbers printed in red (\pending{...}) must be filled in before submission.
+%===============================================================================
+
+\documentclass[12pt]{article}
+
+\input{preamble}
+
+\begin{document}
+
+%===============================================================================
+%                                FRONT PAGE
+%===============================================================================
+\begin{titlepage}
+    \centering
+
+    \includegraphics[width=8cm]{images/medtech.png}\\[0.3 cm]
+    {\Large South Mediterranean University}\\[1.5cm]
+
+    {\Large \textbf{Final Project Report}}\\[0.3cm]
+    {\large \CourseCode{} - \CourseName{}}\\[1.5cm]
+
+    \rule{\linewidth}{0.7pt}\\[0.7cm]
+    {\Huge \textbf{FaceCraft}\par}\vspace{0.4cm}
+    {\Large Text-to-Face Generation with Diffusion,\\[0.15cm] Trained from Scratch\par}\vspace{0.7cm}
+    \rule{\linewidth}{0.7pt}\\[1.8cm]
+
+    {\large By}\\[0.7cm]
+    {\large
+        Oussama Sfar\\
+        Ines Turki\\
+        Feriel Charrad\\
+        Yasmine Jedidi\\[1.8cm]
+    }
+
+    {\large \textit{Defended on December 2026, Evaluated By:}}\\[0.1cm]
+
+    \vfill
+    \begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lll}
+        \hline
+        Hichem Kallel          & Professor and Dean & \textit{Lecturer} \\
+        Mohamed Iheb Hergli    & Teaching Assistant & \textit{Lab Instructor} \\
+        \hline
+    \end{tabular*}
+
+\end{titlepage}
+
+%===============================================================================
+%                     Declaration & Contribution Statement
+%===============================================================================
+\clearpage
+\thispagestyle{plain}
+\begin{center}
+    {\Large \textbf{Declaration \& Contribution Statement}}\\[1.2cm]
+\end{center}
+
+\noindent The undersigned students hereby declare that the present report, submitted as part
+of the \CourseCode{} - \CourseName{} Final Project, represents their original
+work. Any external sources, tools, codebases, datasets, or prior research used
+have been duly acknowledged and referenced. \\
+
+\noindent Each student also confirms that they have contributed actively and meaningfully
+to the completion of this project. The contribution distribution and description
+of individual tasks are detailed below.\\[1.2cm]
+
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}} p{3.6cm} p{2cm} p{8cm}}
+\toprule
+\textbf{Student} & \textbf{Percentage} & \textbf{Tasks \& Contributions}\\
+\midrule
+Oussama Sfar     & \pending{\_\_\%} & \pending{\textit{To be completed by the team.}}\\[0.7cm]
+Ines Turki       & \pending{\_\_\%} & \pending{\textit{To be completed by the team.}}\\[0.7cm]
+Feriel Charrad   & \pending{\_\_\%} & \pending{\textit{To be completed by the team.}}\\[0.7cm]
+Yasmine Jedidi   & \pending{\_\_\%} & \pending{\textit{To be completed by the team.}}\\[0.7cm]
+\bottomrule
+\end{tabular*}
+
+\vfill
+\noindent \textbf{Signatures:}\\[0.5cm]
+
+\noindent Oussama Sfar: \rule{8cm}{0.4pt}\\[0.6cm]
+\noindent Ines Turki: \rule{8cm}{0.4pt}\\[0.6cm]
+\noindent Feriel Charrad: \rule{8cm}{0.4pt}\\[0.6cm]
+\noindent Yasmine Jedidi: \rule{8cm}{0.4pt}\\
+
+\clearpage
+
+\tableofcontents
+\newpage
+\listoffigures
+\newpage
+
+%===============================================================================
+%                               INTRODUCTION
+%===============================================================================
+\section{Introduction}
+
+Generating a face from a description is useful when no real photo can be used: witness sketches, game characters, or synthetic test faces with chosen attributes. The task combines natural language processing (reading the description) and computer vision (generating the image). Systems such as Stable Diffusion~\cite{rombach2022ldm} and Imagen~\cite{saharia2022imagen} rely on pretrained text encoders and billions of image-text pairs. We ask what a model trained entirely from scratch on one laptop GPU can do: \emph{how well does a small text-conditioned diffusion model, with its own text encoder, follow a face description, and how does it compare with a GAN?}
+
+\textbf{FaceCraft} trains a Transformer text encoder and a cross-attention U-Net jointly on CelebA at $64\times64$, compares them with a conditional GAN, and scores both with an attribute classifier we trained ourselves. The diffusion model reaches an FID of \textbf{11.7} against \textbf{48.7}, shows the requested attributes in \textbf{92.6\%} of faces against 27.9\%, and combines attribute pairs never seen in training in 67\% to 78\% of faces against at most 2\%. Section~\ref{sec:background} presents the background, data and metrics, Section~\ref{sec:method} the models and training, Section~\ref{sec:results} the results, and Section~\ref{sec:conclusion} concludes.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/teaser.pdf}
+    \caption{Example generations}
+    \label{fig:teaser}
+\end{figure}
+
+%===============================================================================
+%                                 BACKGROUND
+%===============================================================================
+\section{Background}
+\label{sec:background}
+
+\subsection{Key Concepts \& Definitions}
+
+\paragraph{Diffusion.} A diffusion model~\cite{sohl2015deep,ho2020ddpm} learns to undo noise. Any noise level $t\in\{0,\dots,999\}$ is reached in one step,
+\begin{equation}
+    \vect{x}_t = \sqrt{\abar_t}\,\vect{x}_0 + \sqrt{1-\abar_t}\,\vect{\epsilon}, \qquad \vect{\epsilon}\sim\mathcal{N}(\vect{0},\vect{I}),
+    \label{eq:forward}
+\end{equation}
+with $\abar_t$ going from 1 to 0 along a cosine schedule~\cite{nichol2021improved} (Figure~\ref{fig:forward}). A network $\vect{\epsilon}_\theta(\vect{x}_t,t,c)$ predicts the noise given the text $c$; generation starts from pure noise and removes it step by step. DDIM~\cite{song2021ddim} does this in 50 jumps, each estimating the clean image and moving to a lower level $t'$:
+\begin{equation}
+    \hat{\vect{x}}_0 = \frac{\vect{x}_t - \sqrt{1-\abar_t}\,\hat{\vect{\epsilon}}}{\sqrt{\abar_t}},
+    \qquad
+    \vect{x}_{t'} = \sqrt{\abar_{t'}}\,\hat{\vect{x}}_0 + \sqrt{1-\abar_{t'}}\,\hat{\vect{\epsilon}}.
+    \label{eq:ddim}
+\end{equation}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/forward_process.pdf}
+    \caption{The forward diffusion process}
+    \label{fig:forward}
+\end{figure}
+
+\paragraph{Attention.} $\mathrm{Attention}(Q,K,V)=\mathrm{softmax}(QK^\top/\sqrt{d})\,V$~\cite{vaswani2017attention}. In self-attention $Q$, $K$, $V$ come from one sequence (a Transformer stacks such layers with MLPs). In cross-attention the queries are image pixels and the keys and values are word vectors, so each pixel uses the words relevant to it.
+
+\paragraph{Classifier-free guidance.} Captions are dropped 10\% of the time in training, so one network learns conditional and unconditional predictions, which sampling combines with a scale $w$~\cite{ho2021cfg}:
+\begin{equation}
+    \hat{\vect{\epsilon}} = \vect{\epsilon}_\theta(\vect{x}_t,t,\varnothing) + w\,\big(\vect{\epsilon}_\theta(\vect{x}_t,t,c) - \vect{\epsilon}_\theta(\vect{x}_t,t,\varnothing)\big).
+    \label{eq:cfg}
+\end{equation}
+Larger $w$ follows the text more closely but reduces diversity.
+
+\paragraph{GANs.} A generator $G$ competes with a discriminator $D$~\cite{goodfellow2014gan}. We use the hinge loss~\cite{lim2017geometric}: $\mathcal{L}_D = \mathbb{E}[\max(0, 1 - D(\vect{x}, c))] + \mathbb{E}[\max(0, 1 + D(G(\vect{z},c), c))]$, $\mathcal{L}_G = -\mathbb{E}[D(G(\vect{z},c), c)]$.
+
+\subsection{Related Work and Inspirations}
+
+Text-to-image GANs began with Reed et al.~\cite{reed2016gan}, whose discriminator also sees real images with wrong captions, followed by StackGAN~\cite{zhang2017stackgan} and AttnGAN~\cite{xu2018attngan}. Our baseline adds spectral normalisation~\cite{miyato2018spectral}, a projection discriminator~\cite{miyato2018projection} and conditional batch normalisation~\cite{devries2017cbn}. Diffusion U-Nets~\cite{ronneberger2015unet} later beat GANs~\cite{dhariwal2021beat}; GLIDE~\cite{nichol2022glide} preferred classifier-free guidance, latent diffusion~\cite{rombach2022ldm} attended to text tokens, and Imagen~\cite{saharia2022imagen} found the text encoder more important than the U-Net. All of them use large pretrained text encoders. Our \textbf{gap} is a small encoder trained only through the diffusion loss, on faces, where CelebA's labels make text fidelity measurable.
+
+\subsection{Dataset Description}
+\label{sec:data}
+
+\begin{itemize}
+    \item \textbf{CelebA}~\cite{liu2015celeba}: 202,599 celebrity faces, 40 binary attributes, official split 162,770 / 19,867 / 19,962.
+    \item \textbf{CelebA-Dialog}~\cite{jiang2021talkedit}: 0--5 levels of bangs, eyeglasses, beard, smile and age for 202,578 of them.
+    \item \textbf{Face2Text v2.1}~\cite{gatt2018face2text,tanti2022face2text}: 18,690 human descriptions of 12,227 images (median 21 words).
+\end{itemize}
+\paragraph{Captions.} Captions are drawn anew at every load: the human description (probability 0.5, when available), else a Dialog caption (0.3), else a template sentence from the labels (15 patterns, random synonyms and order), about 68\% / 29\% / 3\% template / Dialog / human overall (Figure~\ref{fig:data}). The templates stay truthful despite noisy labels (2,926 images have several hair colours): a hair colour only when exactly one is marked, none for bald faces, facial hair only for men, and no subjective labels such as Attractive.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/data_examples.pdf}
+    \caption{Caption sources}
+    \label{fig:data}
+\end{figure}
+
+\paragraph{Preprocessing.} Centre crop $140\times140$, resize to $64\times64$, scale to $[-1,1]$, random flips. Text uses the CLIP BPE tokenizer~\cite{sennrich2016bpe,radford2021clip} (49,408 tokens, 77 per caption), only as a lookup table.
+
+\paragraph{Held-out pairs.} All training images with Sideburns + Smiling, High\_Cheekbones + Pale\_Skin or Blond\_Hair + Narrow\_Eyes are removed (7,461), leaving \textbf{155,309} training faces.
+
+\paragraph{Bias and privacy.} The training split is 41.8\% men, 78.2\% young and 3.3\% pale-skinned (Figure~\ref{fig:attrfreq}); captions always name a gender, and ``person'' appears in only 93 human descriptions. The faces are real people, so we test for memorisation (Section~\ref{sec:discussion}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]{figures/attr_freq.pdf}
+    \caption{Attribute frequencies in CelebA}
+    \label{fig:attrfreq}
+\end{figure}
+
+\subsection{Evaluation Metrics}
+\label{sec:metrics}
+
+\paragraph{FID and KID} compare InceptionV3~\cite{szegedy2016inception} features of 5,000 generated and 5,000 real test faces; lower is better and both capture realism and diversity. FID~\cite{heusel2017fid} fits a Gaussian to each set,
+\begin{equation}
+    \mathrm{FID} = \lVert \vect{\mu}_r - \vect{\mu}_g \rVert_2^2 + \mathrm{Tr}\big(\Sigma_r + \Sigma_g - 2\,(\Sigma_r\Sigma_g)^{1/2}\big),
+\end{equation}
+and is biased upward for small samples, so models are compared at equal sample counts. KID~\cite{binkowski2018kid}, $\mathbb{E}[k(\vect{r},\vect{r}')] + \mathbb{E}[k(\vect{g},\vect{g}')] - 2\,\mathbb{E}[k(\vect{r},\vect{g})]$ with $k(\vect{a},\vect{b}) = (\vect{a}^\top\vect{b}/d + 1)^3$, is unbiased; we report its mean and standard deviation over subsets of 1,000.
+
+\paragraph{Attribute accuracy} measures text fidelity. Our judge, a ResNet-18~\cite{he2016resnet}, predicts 40 attributes, $\hat{y}_a(\vect{x}) = \mathbf{1}[\sigma(f_a(\vect{x})) > 0.5]$. One face is generated from a template caption of each of the first 1,000 test images. For the captions $P_a$ requesting attribute $a$,
+\begin{equation}
+    \mathrm{Acc}_a = \frac{1}{|P_a|}\sum_{p\in P_a} \mathbf{1}\big[\hat{y}_a(\vect{x}_p) = 1\big].
+\end{equation}
+We average over ten attributes that captions name and that the judge recognises with at least 90\% accuracy (Figure~\ref{fig:judge}), and apply the same measurement to the real test faces as a reference, since accuracy alone flatters the judge on rare attributes.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\linewidth]{figures/judge_acc.pdf}
+    \caption{Accuracy of the attribute judge}
+    \label{fig:judge}
+\end{figure}
+
+\paragraph{Compositional accuracy} is the share of faces showing \emph{both} attributes when a caption requests a held-out pair (279, 250 and 430 test captions).
+
+%===============================================================================
+%                                METHODOLOGY
+%===============================================================================
+\section{Methodology}
+\label{sec:method}
+
+\subsection{System Architecture Overview}
+
+The prompt is tokenised and encoded by the Transformer; the U-Net denoises random noise in 50 DDIM steps while attending to the word vectors; the judge scores the result and the web demo displays it (Figure~\ref{fig:pipeline}). The code has one entry point per stage: data preparation, training, evaluation and inference.
+
+\begin{sidewaysfigure}
+    \centering
+    \includegraphics[width=\textheight]{figures/architecture.pdf}
+    \caption{The FaceCraft pipeline}
+    \label{fig:pipeline}
+\end{sidewaysfigure}
+
+\subsection{Models Used}
+\label{sec:models}
+
+All networks are implemented in PyTorch~\cite{paszke2019pytorch} and trained from scratch (Table~\ref{tab:params}). The only pretrained parts are the tokenizer table and the InceptionV3 inside FID and KID.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{llrl}
+\toprule
+\textbf{Network} & \textbf{Role} & \textbf{Params} & \textbf{Key design} \\
+\midrule
+Text encoder & reads the prompt & 44.3M & 6 layers, width 512, 8 heads \\
+U-Net & predicts the noise & 41.4M & cross-attn. at $16^2$, $8^2$ \\
+GAN generator & noise + text $\to$ face & 7.6M & conditional BatchNorm \\
+GAN discriminator & real/fake, text match & 5.2M & spectral norm, projection head \\
+GAN text encoder & prompt for the GAN & 15.8M & 4 layers, width 256, 4 heads \\
+Judge & 40 attributes (eval only) & 11.2M & ResNet-18, width 64 \\
+\bottomrule
+\end{tabular}
+\caption{The networks we trained}
+\label{tab:params}
+\end{table}
+
+\paragraph{Text encoder.} Token and position embeddings, 6 pre-norm Transformer layers (GELU MLP of width 2048) and a final layer norm give one 512-d vector per token; padding is masked.
+
+\paragraph{U-Net} (Figure~\ref{fig:unet}). Four levels from $64\times64$ to $8\times8$ (widths 128, 256, 256, 256), 2 ResBlocks per level down and 3 up, with skip connections. A ResBlock is two $3\times3$ convolutions with GroupNorm~\cite{wu2018groupnorm} and SiLU, with the noise-level embedding added in between. At $16\times16$ and $8\times8$ each ResBlock is followed by self-attention and cross-attention to the words; higher resolutions would be too costly ($4096^2$ attention entries at $64\times64$).
+
+\begin{sidewaysfigure}
+    \centering
+    \includegraphics[width=\textheight]{figures/model_architecture_medium.pdf}
+    \caption{Inside the core model}
+    \label{fig:unet}
+\end{sidewaysfigure}
+
+\paragraph{GAN.} The generator maps $[\vect{z};\text{sentence}]$ ($\vect{z}\in\mathbb{R}^{128}$) to $4\times4$ and upsamples four times, with conditional batch normalisation driven by the sentence. The discriminator is a spectrally normalised CNN with a projection head, $D(\vect{x}, c) = \vect{w}^\top h(\vect{x}) + \langle \mathrm{embed}(c), h(\vect{x}) \rangle$, and also sees real images with wrong captions as fakes~\cite{reed2016gan}.
+
+\paragraph{Judge.} ResNet-18 adapted to $64\times64$ (stride-1 stem, no max-pooling, 40 sigmoid outputs), trained on real images only.
+
+\subsection{Training Strategy}
+
+\paragraph{Diffusion.} The loss is the mean squared error on the noise (Algorithm~\ref{alg:train}):
+\begin{equation}
+    \mathcal{L}(\theta) = \mathbb{E}_{\vect{x}_0, c, t, \vect{\epsilon}} \big\lVert \vect{\epsilon} - \vect{\epsilon}_\theta\big(\sqrt{\abar_t}\vect{x}_0 + \sqrt{1-\abar_t}\vect{\epsilon},\ t,\ \mathrm{Enc}(c)\big)\big\rVert^2 .
+\end{equation}
+300,000 steps of batch 32 (9.6M images, about 62 epochs); batch 64 would need 12.3\,GB on our 8\,GB GPU. AdamW~\cite{loshchilov2019adamw}, learning rate $10^{-4}$ after 1,000 warm-up steps, gradient clipping at 1, dropout 0.1, float16~\cite{micikevicius2018mixed}, and an EMA of the weights for sampling. No early stopping: progress was tracked with samples and FID, since the loss stops moving early (Figure~\ref{fig:loss}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/loss_curves.pdf}
+    \caption{Training losses}
+    \label{fig:loss}
+\end{figure}
+
+\begin{algorithm}[H]
+\caption{One diffusion training step}
+\label{alg:train}
+\begin{algorithmic}[1]
+\State sample faces $\vect{x}_0$ and one fresh caption $c$ each; replace $c$ by the empty string with probability 0.1
+\State $t \sim \mathcal{U}\{0,\dots,999\}$, \ $\vect{\epsilon}\sim\mathcal{N}(\vect{0},\vect{I})$, \ $\vect{x}_t \gets \sqrt{\abar_t}\,\vect{x}_0 + \sqrt{1-\abar_t}\,\vect{\epsilon}$
+\State $\mathcal{L} \gets \lVert \vect{\epsilon}-\mathrm{UNet}(\vect{x}_t, t, \mathrm{Enc}(c))\rVert^2$; backpropagate; clip gradients; AdamW step
+\State $\theta_{\mathrm{EMA}} \gets \beta\,\theta_{\mathrm{EMA}} + (1-\beta)\,\theta$, \ $\beta=\min\!\big(0.9999, \tfrac{1+s}{10+s}\big)$ at step $s$
+\end{algorithmic}
+\end{algorithm}
+
+\paragraph{GAN.} Adam~\cite{kingma2015adam}, learning rate $2\times10^{-4}$, $\beta=(0,0.9)$, batch 128, five discriminator steps per generator step, float32; 10,000 generator steps (2.5 h), then extended to 30,000 (5.9 h). \textbf{Judge:} AdamW, learning rate $10^{-3}$, batch 256, 6 epochs (2.1 h), 91.5\% mean test accuracy against 79.9\% for the majority label.
+
+\paragraph{Sampling} (Algorithm~\ref{alg:sample}) evaluates the U-Net with and without the prompt at each step and combines them with Eq.~\eqref{eq:cfg}.
+
+\begin{algorithm}[H]
+\caption{Sampling with guidance and DDIM}
+\label{alg:sample}
+\begin{algorithmic}[1]
+\Require prompt $c$, guidance $w=3$, $S=50$ steps, seed
+\State $\vect{x} \sim \mathcal{N}(\vect{0},\vect{I})$; \ $t_1 > \dots > t_S$ evenly spaced from 979 to 0 \Comment{not 999, see Sec.~\ref{sec:discussion}}
+\For{$i = 1,\dots,S$}
+    \State $\hat{\vect{\epsilon}} \gets \vect{\epsilon}_\theta(\vect{x},t_i,\varnothing) + w\,[\vect{\epsilon}_\theta(\vect{x},t_i,c) - \vect{\epsilon}_\theta(\vect{x},t_i,\varnothing)]$
+    \State $\hat{\vect{x}}_0 \gets \mathrm{clip}\big((\vect{x} - \sqrt{1-\abar_{t_i}}\,\hat{\vect{\epsilon}})/\sqrt{\abar_{t_i}},\,-1,\,1\big)$
+    \State $\vect{x} \gets \sqrt{\abar_{t_{i+1}}}\,\hat{\vect{x}}_0 + \sqrt{1-\abar_{t_{i+1}}}\,\hat{\vect{\epsilon}}$ \Comment{$\abar_{t_{S+1}}=1$: last step returns $\hat{\vect{x}}_0$}
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Experimental Setup}
+
+One laptop with an NVIDIA RTX~4070 Laptop GPU (8\,GB); the diffusion model trained for about 39 hours at 2.2 steps/s. Python, PyTorch 2.6 (CUDA 12.4), \texttt{torchmetrics} for FID and KID, the HuggingFace \texttt{transformers} tokenizer, and FastAPI for the demo. Each experiment has one YAML configuration and a fixed seed.
+
+%===============================================================================
+%                           RESULTS AND DISCUSSION
+%===============================================================================
+\section{Results and Discussion}
+\label{sec:results}
+
+\subsection{Quantitative Results}
+
+\paragraph{Realism.} The diffusion model's FID is four times lower than the best GAN checkpoint's and its KID six times lower, far beyond the KID standard deviations (Table~\ref{tab:main}). At $64\times64$ and 5,000 samples, these values are not comparable with published FIDs.
+
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{lrrrcc}
+\toprule
+\textbf{Model} & \textbf{Params} & \textbf{Train time} & \textbf{Steps $\times$ batch} & \textbf{FID $\downarrow$} & \textbf{KID $\downarrow$} \\
+\midrule
+GAN, 10k steps (best)   & 28.6M & 2.5 h & $10\text{k}\times128$  & 48.72 & $0.0367 \pm 0.0010$ \\
+GAN, 30k steps          & 28.6M & 5.9 h & $30\text{k}\times128$ & 71.02 & $0.0455 \pm 0.0013$ \\
+\textbf{Diffusion (ours)} & 85.7M & 39 h & $300\text{k}\times32$ & \textbf{11.71} & $\mathbf{0.0061 \pm 0.0007}$ \\
+\bottomrule
+\end{tabular}
+\caption{Realism: FID and KID (lower is better)}
+\label{tab:main}
+\end{table}
+
+\paragraph{Text fidelity and error analysis} (Table~\ref{tab:attr}). The GAN at 10k draws women for most men's captions (31.3\% correct) and never a bald or gray-haired face; at 30k it fixes gender but loses black hair, bangs and facial hair entirely. The diffusion model is weakest on mustaches (59.0\%) and gray hair (87.0\%), where the judge also struggles on real photos (43.6\%, 65.2\%). It scores above real faces (92.6\% against 80.2\%) because guidance makes requested attributes obvious while real ones are often subtle or mislabelled; without guidance it drops to 73.6\%. Bald and gray hair have only 23 captions each.
+
+\input{results_attr}
+
+\paragraph{Unseen combinations} (Table~\ref{tab:comp}). The GAN almost never draws both attributes (0\% to 1.8\%) because it cannot draw pale skin, narrow eyes or sideburns at all. The diffusion model draws each attribute well and combines pairs it never saw in 67\% to 78\% of faces, consistent with each word acting on its own region (Figure~\ref{fig:attention}). Real faces score lower because of label noise and because the judge is below 90\% on high cheekbones and narrow eyes, so this table compares the two generators.
+
+\input{results_comp}
+
+\paragraph{Guidance and checkpoints} (Table~\ref{tab:guidance}, FID on 1,000 samples, hence higher values). FID worsens as $w$ grows, while fidelity jumps between $w=1$ and $w=2$ and peaks at $w=3$, our default; beyond it guidance only costs realism (Figure~\ref{fig:guidance}). From 60k to 300k steps FID keeps improving although the loss does not (Figure~\ref{fig:progress}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/guidance.pdf}
+    \caption{Effect of the guidance scale}
+    \label{fig:guidance}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/progress.pdf}
+    \caption{Samples across training checkpoints}
+    \label{fig:progress}
+\end{figure}
+
+\input{results_guidance}
+
+\subsection{Qualitative Results}
+\label{sec:qualitative}
+
+Figure~\ref{fig:compare} uses the prompts ``a smiling young woman with blond hair and glasses'', ``an older man with gray hair and a beard'', ``a young man with black hair and a mustache'' and ``a woman with wavy brown hair and bangs, wearing lipstick''. Diffusion shows every attribute; the GAN at 10k turns the older man into young women and omits the mustache; at 30k it repeats one face with one colour cast. Cross-attention maps (Figure~\ref{fig:attention}) show that ``smiling'', ``blond'' and ``glasses'' act on the mouth, hair and eyes, without any spatial supervision. The web demo (Figure~\ref{fig:demo}) generates 4 to 16 faces in a few seconds, animates the denoising, and shows each word's attention map and the effect of guidance. Figure~\ref{fig:teaser} shows more samples and Figure~\ref{fig:denoise} a face forming during sampling.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.48\linewidth}
+        \includegraphics[width=\linewidth]{figures/cmp_diffusion_3.png}
+        \caption{Diffusion (ours)}
+    \end{subfigure}\hfill
+    \begin{subfigure}{0.48\linewidth}
+        \includegraphics[width=\linewidth]{figures/cmp_gan_3.png}
+        \caption{GAN, 10k steps}
+    \end{subfigure}\\[4pt]
+    \begin{subfigure}{0.48\linewidth}
+        \includegraphics[width=\linewidth]{figures/cmp_gan30_3.png}
+        \caption{GAN, 30k steps}
+    \end{subfigure}
+    \caption{Diffusion vs.\ GAN on the same prompts}
+    \label{fig:compare}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\linewidth]{figures/attention_strip.png}
+    \caption{Cross-attention maps per word}
+    \label{fig:attention}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/web_demo_hero.png}
+    \caption{The web demo}
+    \label{fig:demo}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/denoise_strip.png}
+    \caption{A face forming during sampling}
+    \label{fig:denoise}
+\end{figure}
+
+\subsection{Critical Discussion}
+\label{sec:discussion}
+
+\paragraph{Why diffusion wins.} Its loss covers every training image, while the GAN can ignore rare modes; it attends to every word instead of one sentence vector; and it refines each image in 100 network passes instead of one. It also had more GPU time (39 h against 5.9 h) and parameters, although the GAN discriminator saw more real images (19M against 9.6M).
+
+\paragraph{Unexpected findings.} Training the GAN three times longer raised its FID from 48.7 to 71.0: it collapsed towards one face per caption as the discriminator kept winning (Figure~\ref{fig:loss}). Early diffusion samples had strong colour tints (Figure~\ref{fig:tint}) caused by sampling, not training: at $t=999$, $\abar_t\approx2\times10^{-9}$ and Eq.~\eqref{eq:ddim} amplifies prediction errors about 20,000 times; starting at $t=979$ cuts this to about 32 and halved the colour spread. Finally, the loss was 0.032 at both 60k and 300k steps while FID kept improving, so the loss is a poor progress measure.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.55\linewidth]{figures/tint.pdf}
+    \caption{The DDIM colour-tint fix}
+    \label{fig:tint}
+\end{figure}
+
+\paragraph{Limitations and bias.} ``Glasses'' usually gives sunglasses because CelebA does not separate them (Figure~\ref{fig:compare}). ``A photo of a person'' gives 79.5\% men and 91.2\% young faces (41.8\% and 78.2\% in training) and no smiles, because ``person'' is almost absent from the captions (Figure~\ref{fig:neutral}). Nearest training images are different people (RMSE 31 to 59 at $32\times32$, Figure~\ref{fig:nearest}), so we found no memorisation, though this pixel test is weak. The resolution is low, negation and unseen words are not handled, and the planned ablations (frozen CLIP encoder, pooled text, templates only) were not run for lack of GPU time.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/neutral.pdf}
+    \caption{Samples for a neutral prompt}
+    \label{fig:neutral}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/nearest.pdf}
+    \caption{Memorisation check}
+    \label{fig:nearest}
+\end{figure}
+
+%===============================================================================
+%                                   CONCLUSION
+%===============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+A text-to-face diffusion model trained entirely from scratch on one laptop GPU beats a conditional GAN on realism (FID 11.7 against 48.7), text fidelity (92.6\% against 27.9\%) and unseen attribute combinations (67\% to 78\% against at most 2\%). \textbf{What worked:} cross-attention to a jointly trained text encoder, guidance at $w=3$ and truthful captions. \textbf{What did not:} the GAN never learned rare attributes and degraded with longer training, and the original sampler start caused colour tints. \textbf{Validity threats:} one seed per model (mitigated by the size of the gaps), FID at $64\times64$ with 5,000 samples (same protocol for all models), and a judge with label noise (mitigated by the 90\% threshold and the real-face reference). \textbf{Future work:} upsampling to $128\times128$, captions with negation and neutral words, a more balanced dataset, the planned ablations, and prompt-based editing of generated faces.
+
+%===============================================================================
+%                                  REFERENCES
+%===============================================================================
+\clearpage
+\printbibliography
+
+%===============================================================================
+%                                   APPENDIX
+%===============================================================================
+\end{document}

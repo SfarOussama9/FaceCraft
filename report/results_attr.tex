@@ -1,0 +1,25 @@
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{lrcccc}
+\toprule
+\textbf{Requested attribute} & \textbf{\#prompts} & \textbf{Real faces} & \textbf{GAN 10k} & \textbf{GAN 30k} & \textbf{Diffusion} \\
+\midrule
+Gender (man / woman) & 1000 & 98.1 & 70.9 & 92.8 & \textbf{99.8} \\
+Eyeglasses & 71 & 95.8 & 7.0 & 1.4 & \textbf{100.0} \\
+Bald & 23 & 78.3 & 0.0 & 0.0 & \textbf{100.0} \\
+Hat & 42 & 88.1 & 73.8 & \textbf{100.0} & 97.6 \\
+Gray hair & 23 & 65.2 & 0.0 & 21.7 & \textbf{87.0} \\
+Blond hair & 125 & 84.8 & 25.6 & 2.4 & \textbf{96.0} \\
+Black hair & 291 & 79.7 & 26.8 & 0.0 & \textbf{96.2} \\
+Bangs & 165 & 87.3 & 33.3 & 0.0 & \textbf{98.2} \\
+Goatee & 49 & 87.8 & 14.3 & 0.0 & \textbf{93.9} \\
+Mustache & 39 & 43.6 & 5.1 & 0.0 & \textbf{59.0} \\
+Smiling & 512 & 91.6 & 92.6 & 70.7 & \textbf{98.0} \\
+\midrule
+\textbf{Mean over the 10 attributes} & & 80.2 & 27.9 & 19.6 & \textbf{92.6} \\
+\bottomrule
+\end{tabular}
+\caption{Attributes found in generated faces (\%)}
+\label{tab:attr}
+\end{table}

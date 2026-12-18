@@ -1,0 +1,15 @@
+\begin{table}[!htbp]
+\centering
+\small
+\begin{tabular}{lccccc|cc}
+\toprule
+ & \multicolumn{5}{c|}{\textbf{Guidance $w$ (300k steps)}} & \multicolumn{2}{c}{\textbf{Checkpoint ($w=3$)}} \\
+ & 1 & 2 & 3 & 5 & 7.5 & 60k & 140k \\
+\midrule
+FID-1k $\downarrow$ & 24.1 & 24.6 & 26.8 & 32.0 & 38.2 & 31.5 & 28.4 \\
+Attributes found $\uparrow$ & 73.6 & 90.7 & 92.6 & 92.5 & 91.9 & 89.9 & 91.1 \\
+\bottomrule
+\end{tabular}
+\caption{Guidance scale and checkpoints}
+\label{tab:guidance}
+\end{table}
