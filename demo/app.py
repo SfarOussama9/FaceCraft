@@ -135,11 +135,12 @@ if __name__ == "__main__":
     t0 = time.time()
     model = FaceCraftDemo.load(a.run, a.ckpt, a.device)
     print(f"model loaded on {model.sampler.device} in {time.time() - t0:.0f} s -> http://127.0.0.1:{a.port}")
-    if not a.no_browser:
-        threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{a.port}")).start()
     app = build_app(model)
+    print("drawing the face wall (about 30 s on a free GPU)...")
     for route in app.routes:                                   # make the face wall now, before the first visitor
         if getattr(route, "path", "") == "/api/wall":
             route.endpoint()
-    print("ready")
+    print(f"ready -> http://127.0.0.1:{a.port}")
+    if not a.no_browser:                                       # open the page only once the server is about to answer
+        threading.Timer(1.5, lambda: webbrowser.open(f"http://127.0.0.1:{a.port}")).start()
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
