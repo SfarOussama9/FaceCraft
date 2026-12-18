@@ -6,7 +6,7 @@ Type *"a smiling young woman with blond hair"* and get a matching 64×64 face.
 CS495 Deep Learning, Fall 2026, MedTech, South Mediterranean University. Theme: Generative AI & Intelligent Language Systems.
 Team: **Oussama Sfar, Ines Turki, Feriel Charrad, Yasmine Jedidi**
 
-📄 **Final report:** [`report/main.pdf`](report/main.pdf) &nbsp;·&nbsp; 📦 **Trained weights:** [Release v1.0](https://github.com/SfarOussama9/FaceCraft/releases/tag/v1.0)
+📄 **Final report:** [`report/main.pdf`](report/main.pdf) &nbsp;·&nbsp; 📓 **Full project notebook (executed):** [`notebooks/02_full_project_executed.ipynb`](notebooks/02_full_project_executed.ipynb) &nbsp;·&nbsp; 📦 **Trained weights:** [Release v1.0](https://github.com/SfarOussama9/FaceCraft/releases/tag/v1.0)
 
 ![pipeline](docs/images/pipeline.png)
 
@@ -86,6 +86,13 @@ python scripts/generate.py "a bald older man" --run outputs/gan                 
 
 `demo.app` options: `--device cpu` if no GPU is free (about 4x slower), `--host 0.0.0.0` to open it from another device on the network.
 
+### Notebooks
+
+* [`01_data_and_preprocessing`](notebooks/01_data_and_preprocessing_executed.ipynb): data acquisition, cleaning, captions, preprocessing and the first baseline results (Deliverable 2).
+* [`02_full_project`](notebooks/02_full_project_executed.ipynb): the whole project with the trained models: data and captions, model sizes, the diffusion process, training curves, generation (denoising, guidance, attention maps), diffusion vs. GAN, evaluation tables, the colour-tint fix, bias and memorisation. Re-run with `jupyter nbconvert --to notebook --execute notebooks/02_full_project.ipynb` (about 3 minutes on an RTX 4070; needs the data cache and the release weights).
+
+Both notebooks are generated from `scripts/build_notebook.py` and `scripts/build_results_notebook.py`.
+
 ### Data
 
 Needed only to train or evaluate. Keep datasets outside cloud-synced folders (OneDrive, Dropbox).
@@ -135,9 +142,9 @@ models/      U-Net, Gaussian diffusion and DDIM sampler, Transformer text encode
 training/    training scripts and shared helpers (checkpoint/resume, EMA, mixed precision)
 evaluation/  FID/KID and the full evaluation (attributes, unseen pairs, bias, guidance, checkpoints)
 demo/        web demo (FastAPI server + HTML page) and its inference helpers
-scripts/     data download, prompt-to-faces generation, notebook builder, Windows training watchdog
+scripts/     data download, prompt-to-faces generation, notebook builders, Windows training watchdog
 configs/     one YAML file per experiment
-notebooks/   dataset and preprocessing notebook (source, executed, HTML)
+notebooks/   01: dataset and preprocessing; 02: the whole project with the trained models (source, executed, HTML)
 tests/       97 pytest tests on synthetic data (no dataset needed)
 report/      LaTeX source of the final report, figures, figure/table scripts and the PDF
 docs/        Kaggle guide and README images
