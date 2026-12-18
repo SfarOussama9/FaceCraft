@@ -8,7 +8,7 @@ text_dim: 256            # from-scratch Transformer text encoder (smaller than t
 text_layers: 4
 text_heads: 4
 
-steps: 10000             # generator steps (each with n_dis discriminator steps)
+steps: 30000             # generator steps (each with n_dis discriminator steps); 10k for D2, extended to 30k for D3
 n_dis: 5                 # D steps per G step (SN-GAN recipe; 1 made D collapse)
 batch_size: 128
 lr: 2.0e-4               # Adam, betas (0.0, 0.9), same lr for G and D
