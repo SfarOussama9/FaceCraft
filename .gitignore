@@ -36,6 +36,25 @@ desktop.ini
 .vscode/
 .idea/
 
-# Agent workspace
-.superpowers/
+# Logs
 *.log
+
+# Local assistant settings
+.claude/
+CLAUDE.md
+
+# Report: keep the sources, figures and final PDF; ignore LaTeX build files and figure caches
+!report/figures/*.png
+!report/images/*.png
+report/figures/cache/
+report/*.aux
+report/*.bbl
+report/*.bcf
+report/*.blg
+report/*.fdb_latexmk
+report/*.fls
+report/*.lof
+report/*.out
+report/*.run.xml
+report/*.toc
+report/*-SAVE-ERROR

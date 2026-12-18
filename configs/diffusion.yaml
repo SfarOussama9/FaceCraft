@@ -3,11 +3,11 @@ model: diffusion
 data_config: configs/data.yaml
 tokenizer: clip
 
-text_dim: 512            # spec §4.2: 6 layers, width 512, 8 heads
+text_dim: 512            # 6 layers, width 512, 8 heads
 text_layers: 6
 text_heads: 8
 
-base_ch: 128             # spec §4.1: ~35M-parameter U-Net (41M with all attention blocks)
+base_ch: 128             # 41M-parameter U-Net with attention at 16x16 and 8x8
 ch_mult: [1, 2, 2, 2]    # 64 -> 32 -> 16 -> 8
 num_res_blocks: 2
 attn_res: [16, 8]        # self- and cross-attention at these resolutions
@@ -16,7 +16,7 @@ dropout: 0.1
 cond_mode: cross         # "pooled" = ablation E3
 
 T: 1000                  # diffusion steps (cosine schedule, predict the noise)
-steps: 300000            # = spec's 150k steps x batch 64 in images seen (9.6M); measured 2.32 it/s on RTX 4070 Laptop -> ~36 h
+steps: 300000            # = the planned 150k steps x batch 64 in images seen (9.6M); about 39 h on an RTX 4070 Laptop
 batch_size: 32           # 64 needs 12.3 GB > 8 GB VRAM (spills to RAM: 0.11 it/s); GPU saturates at ~75 img/s anyway
 lr: 1.0e-4               # AdamW
 warmup: 1000             # linear lr warm-up steps
